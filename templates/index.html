@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>COE203 Project 4 — Hotel Revenue & Data Cleaning Pipeline</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <title>COE203 Project 4 — Hotel Revenue &amp; Data Cleaning Pipeline</title>
+  <script src="/static/plotly.min.js"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -37,11 +37,7 @@
     }
     header h1 { font-size: 1.35rem; font-weight: 700; color: #fff; }
     header p { font-size: 0.85rem; color: var(--muted); }
-    .nav-tabs {
-      display: flex;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-    }
+    .nav-tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .tab-btn {
       background: var(--surface);
       color: var(--muted);
@@ -120,7 +116,7 @@
       margin-bottom: 1.25rem;
     }
     .card h2 { font-size: 1.05rem; margin-bottom: 0.85rem; color: #fff; }
-    .chart-box { position: relative; height: 310px; }
+    .chart-box { position: relative; height: 330px; width: 100%; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
     th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; }
@@ -203,7 +199,7 @@
   <header>
     <div>
       <h1>COE203 Project 4 — Hotel Revenue, Cancellation Leakage &amp; Data Pipeline</h1>
-      <p>Messy CSV (119,390 rows) &rarr; 17-Step Vectorized Pandas Cleaning &rarr; SQLite STRICT &rarr; Parquet Selective Query &rarr; Web Dashboard</p>
+      <p>Messy CSV (119,390 rows) &rarr; 17-Step Vectorized Pandas Cleaning &rarr; SQLite STRICT &rarr; Parquet Selective Query &rarr; Offline Plotly Dashboard</p>
     </div>
     <nav class="nav-tabs">
       <button class="tab-btn active" onclick="switchTab('dashboard', this)">Executive Dashboard</button>
@@ -248,13 +244,18 @@
 
       <div class="grid-2">
         <div class="card">
-          <h2>Monthly Net Revenue vs Cancellation Leakage (EUR)</h2>
-          <div class="chart-box"><canvas id="chart-monthly"></canvas></div>
+          <h2>Monthly Net Revenue vs Cancellation Leakage (Interactive Plotly)</h2>
+          <div id="chart-monthly" class="chart-box"></div>
         </div>
         <div class="card">
-          <h2>Channel Profitability: Mean Gross ADR vs Realized Net ADR</h2>
-          <div class="chart-box"><canvas id="chart-channels"></canvas></div>
+          <h2>Channel Profitability: Gross ADR vs Realized Net ADR (Interactive Plotly)</h2>
+          <div id="chart-channels" class="chart-box"></div>
         </div>
+      </div>
+
+      <div class="card">
+        <h2>Lead-Time Cancellation Risk with Exact Denominators (Interactive Plotly)</h2>
+        <div id="chart-lead-risk" class="chart-box" style="height:290px;"></div>
       </div>
 
       <div class="grid-2">
@@ -349,9 +350,6 @@
   </main>
 
   <script>
-    let monthlyChart = null;
-    let channelChart = null;
-
     function switchTab(name, btn) {
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
@@ -360,6 +358,15 @@
     }
 
     const fmtEur = v => "EUR " + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const plotlyLayoutBase = {
+      paper_bgcolor: "rgba(0,0,0,0)",
+      plot_bgcolor: "rgba(0,0,0,0)",
+      font: { color: "#e2e8f0", size: 12 },
+      margin: { t: 20, r: 20, b: 55, l: 60 },
+      xaxis: { gridcolor: "#334155" },
+      yaxis: { gridcolor: "#334155" },
+      legend: { orientation: "h", y: 1.12 }
+    };
 
     async function loadDashboard() {
       const hotel = document.getElementById("filter-hotel").value;
@@ -381,35 +388,36 @@
         <div class="kpi-card"><div class="label">OTA Commission Cost</div><div class="value" style="color:var(--amber)">${fmtEur(k.ota_commission_cost)}</div><div class="sub">${k.total_room_nights_realized.toLocaleString()} realized room nights</div></div>
       `;
 
-      // Monthly Chart
-      if (monthlyChart) monthlyChart.destroy();
-      monthlyChart = new Chart(document.getElementById("chart-monthly"), {
-        type: "bar",
-        data: {
-          labels: data.monthly.map(m => m.year_month),
-          datasets: [
-            { label: "Realized Net (EUR)", data: data.monthly.map(m => m.realized_net), backgroundColor: "#10b981" },
-            { label: "Canceled Leakage (EUR)", data: data.monthly.map(m => m.canceled_leakage), backgroundColor: "#ef4444" }
-          ]
-        },
-        options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" } } }, plugins: { legend: { labels: { color: "#f1f5f9" } } } }
-      });
+      // Offline Interactive Plotly Charts
+      Plotly.newPlot("chart-monthly", [
+        { x: data.monthly.map(m => m.year_month), y: data.monthly.map(m => m.realized_net), name: "Realized Net (EUR)", type: "bar", marker: { color: "#10b981" } },
+        { x: data.monthly.map(m => m.year_month), y: data.monthly.map(m => m.canceled_leakage), name: "Canceled Leakage (EUR)", type: "scatter", mode: "lines+markers", line: { color: "#ef4444", width: 2.5 } }
+      ], { ...plotlyLayoutBase, barmode: "group" }, { responsive: true, displayModeBar: false });
 
-      // Channel Chart
-      if (channelChart) channelChart.destroy();
-      channelChart = new Chart(document.getElementById("chart-channels"), {
-        type: "bar",
-        data: {
-          labels: data.channels.map(c => c.market_segment),
-          datasets: [
-            { label: "Gross ADR (EUR)", data: data.channels.map(c => c.gross_adr), backgroundColor: "#6366f1" },
-            { label: "Net ADR Post-OTA (EUR)", data: data.channels.map(c => c.net_adr), backgroundColor: "#14b8a6" }
-          ]
-        },
-        options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" } } }, plugins: { legend: { labels: { color: "#f1f5f9" } } } }
-      });
+      Plotly.newPlot("chart-channels", [
+        { x: data.channels.map(c => c.market_segment), y: data.channels.map(c => c.gross_adr), name: "Gross ADR (EUR)", type: "bar", marker: { color: "#6366f1" } },
+        { x: data.channels.map(c => c.market_segment), y: data.channels.map(c => c.net_adr), name: "Net ADR Post-OTA (EUR)", type: "bar", marker: { color: "#14b8a6" } }
+      ], { ...plotlyLayoutBase, barmode: "group" }, { responsive: true, displayModeBar: false });
 
-      // Channel Risk Table
+      const lr = data.lead_risk;
+      const thrPct = Number(thresh) * 100;
+      Plotly.newPlot("chart-lead-risk", [
+        {
+          y: lr.map(r => r.lead_time_bucket),
+          x: lr.map(r => +(r.cancel_rate * 100).toFixed(1)),
+          text: lr.map(r => `${(r.cancel_rate * 100).toFixed(1)}% (${r.canceled_bookings.toLocaleString()}/${r.bookings.toLocaleString()})`),
+          textposition: "outside",
+          type: "bar",
+          orientation: "h",
+          marker: { color: lr.map(r => (r.cancel_rate * 100 >= thrPct ? "#ef4444" : "#38bdf8")) }
+        }
+      ], {
+        ...plotlyLayoutBase,
+        margin: { t: 15, r: 120, b: 40, l: 75 },
+        xaxis: { title: "Cancellation Rate (%)", range: [0, 65], gridcolor: "#334155" },
+        shapes: [{ type: "line", x0: thrPct, x1: thrPct, y0: -0.5, y1: lr.length - 0.5, line: { color: "#f59e0b", width: 2, dash: "dash" } }]
+      }, { responsive: true, displayModeBar: false });
+
       document.querySelector("#table-channels tbody").innerHTML = data.channels.map(c => `
         <tr>
           <td><strong>${c.market_segment}</strong></td>
@@ -421,7 +429,6 @@
         </tr>
       `).join("");
 
-      // Overbook Table
       document.querySelector("#table-overbook tbody").innerHTML = data.overbook_plan.map(o => `
         <tr>
           <td>${o.year_month}</td>
@@ -444,7 +451,7 @@
         <div class="flow-node"><strong>2. Vectorized Cleaning</strong><span>${p.steps.length} steps (0 Python loops)</span></div>
         <div class="flow-node"><strong>3. SQLite STRICT DB</strong><span>${tc.bookings_clean.toLocaleString()} clean / ${tc.quarantine_records.toLocaleString()} quarantine</span></div>
         <div class="flow-node"><strong>4. Parquet Selective Read</strong><span>${pq.loaded_rows.toLocaleString()} rows in ${pq.parquet_read_ms} ms (${pq.parquet_mem_mb} MB)</span></div>
-        <div class="flow-node"><strong>5. Web Dashboard</strong><span>Interactive KPIs + 6 Charts + Alerts</span></div>
+        <div class="flow-node"><strong>5. Offline Plotly Dashboard</strong><span>Interactive KPIs + 6 Charts + Alerts</span></div>
       `;
 
       document.getElementById("parquet-box").innerHTML = `
@@ -482,7 +489,6 @@
         </div>
       `).join("");
 
-      // Database Tab
       document.getElementById("db-counts-box").innerHTML = `
         <table>
           <thead><tr><th>SQLite STRICT Table</th><th>Row Count</th></tr></thead>

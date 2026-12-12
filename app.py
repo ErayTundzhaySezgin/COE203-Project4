@@ -26,6 +26,7 @@ from risk_engine import (
 )
 
 OUTPUTS_DIR = PROJECT_ROOT / "outputs"
+STATIC_DIR = PROJECT_ROOT / "static"
 DB_PATH = OUTPUTS_DIR / "hotel_analytics.db"
 PARQUET_PATH = OUTPUTS_DIR / "hotel_bookings_clean.parquet"
 CSV_PATH = PROJECT_ROOT / "data" / "hotel_bookings.csv"
@@ -34,7 +35,9 @@ TEMPLATE_PATH = PROJECT_ROOT / "templates" / "index.html"
 app = FastAPI(title="COE203 Project 4 — Hotel Revenue & Data Cleaning Pipeline")
 
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/outputs", StaticFiles(directory=str(OUTPUTS_DIR)), name="outputs")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
 def _ensure_database_ready() -> None:
@@ -144,7 +147,6 @@ def get_pipeline_details() -> dict[str, Any]:
             ).fetchall()
         ]
 
-    # Raw messy sample directly from CSV
     raw_sample = []
     if CSV_PATH.exists():
         raw_df = pd.read_csv(CSV_PATH, nrows=8, dtype=str, keep_default_na=False)
