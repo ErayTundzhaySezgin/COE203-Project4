@@ -1,54 +1,40 @@
-# COE203 Project 4: Hotel Revenue, Cancellation Leakage & Overbooking Risk Analyzer
+# COE203 Project 4: Hotel Revenue, Cancellation Leakage & Data Cleaning Pipeline
 
 ## Group: None Type
-A modular Python command-line data analysis tool built for hotel revenue managers. Using real-world hotel booking demand records, it quantifies cancellation revenue leakage, calculates net revenue after OTA (Online Travel Agency) commissions, flags high-risk booking channels and lead-time windows, and computes statistically grounded monthly overbooking buffers.
+An end-to-end Python data engineering and analytics application for hotel revenue managers:
+**Messy CSV (`119,390` rows) &rarr; 17-Step Vectorized Pandas Cleaning &rarr; SQLite `STRICT` Database &rarr; Parquet Selective Read &rarr; Interactive Web Dashboard &amp; Pipeline Explorer.**
 
-## Business Logic Implemented in Code
-- **Data Cleaning & Anomaly Filtering (`data_loader.py`):** Validates required schema columns and date formats (`YYYY-MM-DD`), removes corrupted records (negative ADR, zero nights, zero guests, invalid dates), and enforces safe relative output paths within the project directory.
-- **Financial KPIs & Channel Profitability (`metrics.py`):** Computes Average Daily Rate (ADR), Gross RevPAR, Net RevPAR (after deducting OTA commissions on realized `Online TA` and `Offline TA/TO` bookings), monthly revenue trends, and Gross vs. Net ADR by market segment.
-- **Risk Detection & Overbooking Optimization (`risk_engine.py`):**
-  - Flags market segments exceeding `--cancel-threshold` with actionable policy recommendations (e.g., deposit / non-refundable requirements).
-  - Buckets bookings by lead time (`0-7d` to `180d+`) to isolate high-cancellation booking windows.
-  - Calculates a conservative monthly overbooking buffer using expected cancellations minus one binomial standard deviation, scaled by the ADR-to-walk-cost ratio and capped at 15% of room capacity.
-- **Visual Analytics (`visualizer.py`):** Generates four labeled PNG charts via `matplotlib`:
-  1. `monthly_revenue_leakage.png`
-  2. `lead_time_risk.png`
-  3. `channel_profitability.png`
-  4. `overbooking_plan.png`
-
-## Repository Structure
-- `main.py`: CLI entry point (`argparse`), input argument validation, terminal report formatting, and graceful error/`Ctrl+C` handling.
-- `data_loader.py`: CSV loading, schema validation, anomaly filtering, date parsing, and safe output directory resolution.
-- `metrics.py`: Portfolio KPIs (ADR, RevPAR, Net RevPAR), monthly financial aggregation, and channel profitability calculations.
-- `risk_engine.py`: Segment risk flagging, lead-time bucket analysis, and statistical overbooking buffer calculation.
-- `visualizer.py`: High-resolution `matplotlib` chart generation utilities.
-- `data/sample_bookings.csv`: Compact sample dataset following the Hotel Booking Demand schema (including an intentional negative-ADR anomaly row) for immediate CLI verification. Full dataset compatibility supports the public *Hotel Booking Demand* CSV (`hotel_bookings.csv`).
-- `contributions/`: Individual Markdown files documenting each team member's contributions.
-- `.gitignore`: Excludes generated chart folders (`outputs/`), Python cache files (`__pycache__/`), virtual environments, and presentation slides.
+## Key Features & Rubric Alignment
+- **17-Step Vectorized Cleaning (`data_loader.py`):** Zero Python `for` loops for data processing. Handles sentinel strings (`NULL`, `NA`, `Undefined`), leading-zero string IDs, `31,994` exact duplicate replays (quarantined with `assert` count reconciliation), zero-guest/zero-night impossibilities, negative ADR, extreme ADR outlier flagging (`5,400 EUR` Mean vs Median sensitivity), ISO-8601 date & week reconciliation, `CN -> CHN` country normalization, and `validate="many_to_one"` reference joins.
+- **SQLite `STRICT` Relational Database (`database.py`):** Normalized tables (`hotels`, `market_segments`, `bookings_clean`, `quarantine_records`, `cleaning_audit_log`, `alerts_notifications`) with `PRAGMA foreign_keys = ON`, `CHECK` constraints, and parameterized `?` queries.
+- **Automated Alerts & Notifications (`notifications.py`):** Threshold & data-quality alerts persisted in SQLite with acknowledge support in the UI (Project 2 integration).
+- **Web Dashboard & Bonus 1 Pipeline Explorer (`app.py`, `templates/index.html`):** Interactive FastAPI + Chart.js web dashboard with live filters, **Pipeline Explorer** showing messy raw data &rarr; every cleaning step &rarr; SQLite &rarr; Parquet &rarr; Dashboard, plus **SQLite &amp; Quarantine Explorer**.
+- **Bonus 2 — Parquet Selective Read (`parquet_query.py`):** Saves cleaned `86,636` rows to `outputs/hotel_bookings_clean.parquet` (`2.3 MB`), and a separate script (`parquet_query.py`) reads only the needed columns and filtered rows via PyArrow predicate pushdown (`3.4 MB` / `~40 ms` vs `104.8 MB` / `~277 ms` for full CSV).
+- **Cleaning Report (`CLEANING_REPORT.md`):** Detailed documentation of every problem, impact, vectorized code snippet, and data nuance.
 
 ## Installation
-Install the required libraries using Python's package installer:
-
 ```bash
-python -m pip install pandas matplotlib
+python3 -m pip install pandas numpy matplotlib seaborn pyarrow fastapi uvicorn jinja2
 ```
 
-## Usage
-Run the full analysis and generate all charts with the included sample dataset:
+## Quick Start
 
+### 1. Run Full Pipeline + Launch Web Dashboard (Recommended)
 ```bash
-python main.py --input data/sample_bookings.csv --hotel "City Hotel" --rooms 120 --ota-commission 0.18 --cancel-threshold 0.35
+python3 main.py --input data/hotel_bookings.csv --serve
+```
+Then open **http://127.0.0.1:8000** in your browser to explore:
+- **Executive Dashboard** (KPIs, interactive filters, Chart.js + 6 Seaborn/Matplotlib charts including Hexbin & Mean/Median sensitivity)
+- **Pipeline Explorer (Bonus 1)** (Raw messy data, all 17 cleaning steps with code & nuances, SQLite counts, Parquet benchmark)
+- **SQLite & Quarantine** (Live table inspection)
+- **Alerts & Notifications**
+
+### 2. Run Bonus 2 Standalone Parquet Selective Query
+```bash
+python3 parquet_query.py --hotel "City Hotel" --min-lead-time 30
 ```
 
-Filter by date range, customize walk cost, or skip chart generation:
-
+### 3. Run with Compact Sample Dataset (CLI Mode)
 ```bash
-python main.py --input data/sample_bookings.csv --start-date 2016-01-01 --end-date 2016-03-31 --walk-cost 180 --output-dir outputs
-python main.py --input data/sample_bookings.csv --no-charts
-```
-
-View all available CLI arguments:
-
-```bash
-python main.py --help
+python3 main.py --input data/sample_bookings.csv --hotel "City Hotel" --rooms 120 --ota-commission 0.18 --cancel-threshold 0.35
 ```

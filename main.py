@@ -1,4 +1,4 @@
-"""CLI entry point for Hotel Revenue, Cancellation Leakage & Overbooking Risk Analyzer."""
+"""End-to-end pipeline & CLI/Web entry point for Hotel Revenue, Cancellation & Overbooking Analyzer."""
 
 import argparse
 import sys
@@ -8,19 +8,23 @@ from data_loader import (
     load_and_clean_bookings,
     resolve_safe_output_dir,
 )
+from database import save_pipeline_to_sqlite
 from metrics import (
     compute_channel_profitability,
     compute_monthly_financials,
     compute_overall_kpis,
 )
+from notifications import generate_alerts
 from risk_engine import (
     analyze_lead_time_risk,
     calculate_overbooking_plan,
     flag_high_risk_segments,
 )
 from visualizer import (
+    plot_adr_outlier_sensitivity,
     plot_channel_profitability,
     plot_lead_time_risk,
+    plot_lead_time_vs_adr_hexbin,
     plot_monthly_revenue_leakage,
     plot_overbooking_plan,
 )
@@ -28,17 +32,27 @@ from visualizer import (
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Analyze hotel booking revenue, OTA commission impact, cancellation leakage, and safe overbooking limits."
+        description="Run the full COE203 Project 4 pipeline: Clean -> SQLite STRICT -> Parquet -> Visual Web Dashboard."
     )
     parser.add_argument(
         "--input",
-        required=True,
-        help="Path to the hotel bookings CSV file (e.g., data/sample_bookings.csv).",
+        default="data/hotel_bookings.csv",
+        help="Path to the messy hotel bookings CSV file (default: data/hotel_bookings.csv).",
     )
     parser.add_argument(
         "--output-dir",
         default="outputs",
-        help="Relative output directory inside the project folder for charts (default: outputs).",
+        help="Relative output directory inside the project folder (default: outputs).",
+    )
+    parser.add_argument(
+        "--db-path",
+        default="outputs/hotel_analytics.db",
+        help="SQLite STRICT database output path (default: outputs/hotel_analytics.db).",
+    )
+    parser.add_argument(
+        "--parquet-path",
+        default="outputs/hotel_bookings_clean.parquet",
+        help="Cleaned Parquet output path for Bonus 2 (default: outputs/hotel_bookings_clean.parquet).",
     )
     parser.add_argument(
         "--hotel",
@@ -82,7 +96,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-charts",
         action="store_true",
-        help="Skip generating PNG charts and print the terminal report only.",
+        help="Skip generating PNG charts.",
+    )
+    parser.add_argument(
+        "--serve",
+        action="store_true",
+        help="Launch the interactive Web Dashboard & Pipeline Explorer after running the pipeline.",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Web dashboard port when --serve is enabled (default: 8000).",
     )
     return parser
 
@@ -103,51 +128,63 @@ def print_report(
     kpis: dict,
     flagged_channels,
     overbook_plan,
+    db_counts: dict,
     chart_paths: list,
 ) -> None:
-    print("=" * 68)
-    print("HOTEL REVENUE & OVERBOOKING RISK REPORT")
-    print("=" * 68)
+    print("=" * 72)
+    print("COE203 PROJECT 4: HOTEL REVENUE, CLEANING & OVERBOOKING PIPELINE")
+    print("=" * 72)
     print(
-        f"Data Cleaning : {clean_summary['raw_rows']} raw rows | "
-        f"{clean_summary['dropped_anomalies']} anomalies dropped | "
-        f"{clean_summary['valid_rows']} valid rows"
+        f"Data Cleaning : {clean_summary['raw_rows']:,} raw rows | "
+        f"{clean_summary['quarantined_rows']:,} quarantined | "
+        f"{clean_summary['valid_rows']:,} clean rows (17 vectorized steps)"
     )
     print(
-        f"Bookings      : {kpis['total_bookings']} total | "
-        f"{kpis['realized_bookings']} realized | "
-        f"{kpis['canceled_bookings']} canceled ({kpis['cancel_rate'] * 100:.1f}%)"
+        f"SQLite STRICT : {db_counts['bookings_clean']:,} clean | "
+        f"{db_counts['quarantine_records']:,} quarantine | "
+        f"{db_counts['cleaning_audit_log']} audit steps | "
+        f"{db_counts['alerts_notifications']} alerts"
     )
-    print("-" * 68)
-    print(f"Average Daily Rate (ADR)      : EUR {kpis['avg_adr']:.2f}")
+    if clean_summary.get("parquet_info"):
+        pq = clean_summary["parquet_info"]
+        print(
+            f"Parquet Export: {pq['parquet_path']} ({pq['parquet_rows']:,} rows, {pq['parquet_size_mb']} MB)"
+        )
+    print(
+        f"Bookings      : {kpis['total_bookings']:,} total | "
+        f"{kpis['realized_bookings']:,} realized | "
+        f"{kpis['canceled_bookings']:,} canceled ({kpis['cancel_rate'] * 100:.1f}%)"
+    )
+    print("-" * 72)
+    print(f"Mean ADR vs Median ADR        : EUR {kpis['avg_adr']:.2f} vs EUR {kpis['median_adr']:.2f}")
     print(f"Gross RevPAR                  : EUR {kpis['revpar']:.2f}")
     print(f"Net RevPAR (Post-OTA)         : EUR {kpis['net_revpar']:.2f}")
     print(f"Realized Gross Revenue        : EUR {kpis['realized_gross_revenue']:,.2f}")
     print(f"OTA Commission Cost           : EUR {kpis['ota_commission_cost']:,.2f}")
     print(f"Realized Net Revenue          : EUR {kpis['realized_net_revenue']:,.2f}")
     print(f"Canceled Revenue Leakage      : EUR {kpis['canceled_revenue_leakage']:,.2f}")
-    print("-" * 68)
+    print("-" * 72)
     print("CHANNEL RISK & POLICY RECOMMENDATIONS:")
     for _, row in flagged_channels.iterrows():
         print(
-            f"  - {row['market_segment']:<16} | Bookings: {int(row['bookings']):<5} | "
+            f"  - {row['market_segment']:<16} | Bookings: {int(row['bookings']):<6,} | "
             f"Cancel: {row['cancel_rate'] * 100:5.1f}% | "
             f"Net ADR: EUR {row['net_adr']:6.2f} | {row['risk_action']}"
         )
-    print("-" * 68)
-    print("MONTHLY SAFE OVERBOOKING BUFFER:")
-    for _, row in overbook_plan.iterrows():
+    print("-" * 72)
+    print("MONTHLY SAFE OVERBOOKING BUFFER (LATEST 6 MONTHS):")
+    for _, row in overbook_plan.tail(6).iterrows():
         print(
             f"  - {row['year_month']} | Cancel Rate: {row['cancel_rate'] * 100:5.1f}% | "
             f"Buffer: +{int(row['recommended_overbook_rooms'])} rooms "
             f"(Target Limit: {int(row['target_booking_limit'])})"
         )
     if chart_paths:
-        print("-" * 68)
+        print("-" * 72)
         print("GENERATED CHARTS:")
         for path in chart_paths:
             print(f"  - {path}")
-    print("=" * 68)
+    print("=" * 72)
 
 
 def main() -> int:
@@ -156,11 +193,17 @@ def main() -> int:
         args = parser.parse_args()
         validate_cli_args(args)
 
+        out_dir = resolve_safe_output_dir(args.output_dir)
+        resolve_safe_output_dir(args.db_path if "/" not in args.db_path else str(args.db_path).rsplit("/", 1)[0])
+        resolve_safe_output_dir(args.parquet_path if "/" not in args.parquet_path else str(args.parquet_path).rsplit("/", 1)[0])
+
         df, clean_summary = load_and_clean_bookings(
             csv_path=args.input,
             hotel_filter=args.hotel,
             start_date=args.start_date,
             end_date=args.end_date,
+            ota_commission=args.ota_commission,
+            save_parquet_path=args.parquet_path,
         )
 
         kpis = compute_overall_kpis(df, total_rooms=args.rooms, ota_commission=args.ota_commission)
@@ -172,15 +215,32 @@ def main() -> int:
             monthly, total_rooms=args.rooms, walk_cost=args.walk_cost
         )
 
+        alerts = generate_alerts(kpis, flagged_channels, clean_summary, cancel_threshold=args.cancel_threshold)
+        db_counts = save_pipeline_to_sqlite(
+            db_path=args.db_path,
+            clean_df=clean_summary["clean_df_unfiltered"],
+            summary=clean_summary,
+            total_rooms=args.rooms,
+            alerts=alerts,
+        )
+
         chart_paths = []
         if not args.no_charts:
-            out_dir = resolve_safe_output_dir(args.output_dir)
             chart_paths.append(plot_monthly_revenue_leakage(monthly, out_dir))
             chart_paths.append(plot_lead_time_risk(lead_risk, args.cancel_threshold, out_dir))
             chart_paths.append(plot_channel_profitability(channels, out_dir))
             chart_paths.append(plot_overbooking_plan(overbook_plan, out_dir))
+            chart_paths.append(plot_lead_time_vs_adr_hexbin(df, out_dir))
+            chart_paths.append(plot_adr_outlier_sensitivity(df, out_dir))
 
-        print_report(clean_summary, kpis, flagged_channels, overbook_plan, chart_paths)
+        print_report(clean_summary, kpis, flagged_channels, overbook_plan, db_counts, chart_paths)
+
+        if args.serve:
+            import uvicorn
+            from app import app
+            print(f"\nLaunching Web Dashboard at http://127.0.0.1:{args.port} ...")
+            uvicorn.run(app, host="127.0.0.1", port=args.port)
+
         return 0
 
     except KeyboardInterrupt:

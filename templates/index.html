@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>COE203 Project 4 — Hotel Revenue & Data Cleaning Pipeline</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #273449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 1.25rem 2rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+    header h1 { font-size: 1.35rem; font-weight: 700; color: #fff; }
+    header p { font-size: 0.85rem; color: var(--muted); }
+    .nav-tabs {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 0.55rem 1rem;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.875rem;
+      transition: all 0.15s;
+    }
+    .tab-btn.active, .tab-btn:hover {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: var(--accent);
+    }
+    main { max-width: 1380px; margin: 0 auto; padding: 1.5rem 2rem 3rem; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .controls {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: flex-end;
+      margin-bottom: 1.5rem;
+    }
+    .control-group { display: flex; flex-direction: column; gap: 0.3rem; }
+    .control-group label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .control-group select, .control-group input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.45rem 0.75rem;
+      font-size: 0.875rem;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      border-radius: 6px;
+      padding: 0.52rem 1.1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.2rem;
+    }
+    .kpi-card .label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; }
+    .kpi-card .value { font-size: 1.5rem; font-weight: 700; margin-top: 0.25rem; }
+    .kpi-card .sub { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 1.5rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .card h2 { font-size: 1.05rem; margin-bottom: 0.85rem; color: #fff; }
+    .chart-box { position: relative; height: 310px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; }
+    .badge {
+      display: inline-block;
+      padding: 0.18rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .badge-HIGH, .badge-CRITICAL { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .badge-MODERATE, .badge-WARNING { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .badge-LOW, .badge-INFO { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .pipeline-flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+      margin-bottom: 1.5rem;
+    }
+    .flow-node {
+      background: var(--surface-2);
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 0.75rem 1rem;
+      flex: 1 1 180px;
+    }
+    .flow-node strong { display: block; color: var(--accent); font-size: 0.85rem; }
+    .flow-node span { font-size: 0.8rem; color: var(--text); }
+    .step-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.2rem;
+      margin-bottom: 0.9rem;
+    }
+    .step-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .step-title { font-weight: 700; color: #fff; }
+    .step-counts { font-size: 0.78rem; color: var(--accent); font-weight: 600; }
+    pre {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.7rem;
+      overflow-x: auto;
+      font-size: 0.78rem;
+      color: #a5f3fc;
+      margin: 0.5rem 0;
+    }
+    .nuance-box {
+      background: rgba(56, 189, 248, 0.08);
+      border-left: 3px solid var(--accent);
+      padding: 0.45rem 0.75rem;
+      font-size: 0.82rem;
+      color: #e2e8f0;
+      margin-top: 0.4rem;
+    }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 1.25rem;
+    }
+    .gallery-grid img {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+    }
+    .scroll-x { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>COE203 Project 4 — Hotel Revenue, Cancellation Leakage &amp; Data Pipeline</h1>
+      <p>Messy CSV (119,390 rows) &rarr; 17-Step Vectorized Pandas Cleaning &rarr; SQLite STRICT &rarr; Parquet Selective Query &rarr; Web Dashboard</p>
+    </div>
+    <nav class="nav-tabs">
+      <button class="tab-btn active" onclick="switchTab('dashboard', this)">Executive Dashboard</button>
+      <button class="tab-btn" onclick="switchTab('pipeline', this)">Pipeline Explorer (Bonus 1)</button>
+      <button class="tab-btn" onclick="switchTab('database', this)">SQLite &amp; Quarantine</button>
+      <button class="tab-btn" onclick="switchTab('alerts', this)">Alerts &amp; Notifications</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- TAB 1: DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <div class="controls">
+        <div class="control-group">
+          <label>Hotel Filter</label>
+          <select id="filter-hotel">
+            <option value="ALL">All Hotels (Portfolio)</option>
+            <option value="City Hotel">City Hotel</option>
+            <option value="Resort Hotel">Resort Hotel</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label>Total Rooms</label>
+          <input id="filter-rooms" type="number" value="120" min="10" max="2000" />
+        </div>
+        <div class="control-group">
+          <label>OTA Commission</label>
+          <input id="filter-ota" type="number" value="0.18" step="0.01" min="0" max="1" />
+        </div>
+        <div class="control-group">
+          <label>Cancel Threshold</label>
+          <input id="filter-thresh" type="number" value="0.35" step="0.01" min="0" max="1" />
+        </div>
+        <div class="control-group">
+          <label>Walk Cost (EUR)</label>
+          <input id="filter-walk" type="number" value="150" step="10" min="0" />
+        </div>
+        <button class="btn-primary" onclick="loadDashboard()">Apply Filters</button>
+      </div>
+
+      <div class="kpi-grid" id="kpi-grid"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Monthly Net Revenue vs Cancellation Leakage (EUR)</h2>
+          <div class="chart-box"><canvas id="chart-monthly"></canvas></div>
+        </div>
+        <div class="card">
+          <h2>Channel Profitability: Mean Gross ADR vs Realized Net ADR</h2>
+          <div class="chart-box"><canvas id="chart-channels"></canvas></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Channel Risk &amp; Policy Recommendations</h2>
+          <div class="scroll-x">
+            <table id="table-channels">
+              <thead>
+                <tr>
+                  <th>Segment</th><th>Bookings</th><th>Cancel %</th><th>Net ADR</th><th>Risk</th><th>Recommended Action</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Conservative Monthly Overbooking Buffer (Latest 12 Months)</h2>
+          <div class="scroll-x">
+            <table id="table-overbook">
+              <thead>
+                <tr>
+                  <th>Month</th><th>Cancel %</th><th>Mean ADR</th><th>Buffer (+Rooms)</th><th>Target Limit</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Seaborn &amp; Matplotlib Analytical Figures (Including Week 12 Hexbin &amp; Outlier Sensitivity)</h2>
+        <div class="gallery-grid">
+          <div><img src="/outputs/lead_time_adr_hexbin.png" alt="Hexbin Density Plot" /></div>
+          <div><img src="/outputs/adr_mean_vs_median.png" alt="ADR Mean vs Median" /></div>
+          <div><img src="/outputs/lead_time_risk.png" alt="Lead Time Risk" /></div>
+          <div><img src="/outputs/monthly_revenue_leakage.png" alt="Monthly Revenue Leakage" /></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PIPELINE EXPLORER (BONUS 1) -->
+    <section id="tab-pipeline" class="tab-panel">
+      <div class="pipeline-flow" id="pipeline-flow"></div>
+
+      <div class="card">
+        <h2>Bonus 2: Parquet Selective Read Benchmark (Column Projection + Row Filter)</h2>
+        <div id="parquet-box"></div>
+      </div>
+
+      <div class="card">
+        <h2>Stage 1: Raw Messy CSV Sample (Before Cleaning)</h2>
+        <div class="scroll-x" id="raw-sample-box"></div>
+      </div>
+
+      <div class="card">
+        <h2>Stage 2: 17-Step Vectorized Pandas Cleaning Audit Log</h2>
+        <div id="steps-container"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: DATABASE & QUARANTINE -->
+    <section id="tab-database" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>SQLite STRICT Table Row Counts</h2>
+          <div id="db-counts-box"></div>
+        </div>
+        <div class="card">
+          <h2>Quarantine Breakdown by Anomaly Reason</h2>
+          <div id="quarantine-breakdown-box"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Quarantined Non-Duplicate Anomalies (Sample)</h2>
+        <div class="scroll-x" id="quarantine-samples-box"></div>
+      </div>
+      <div class="card">
+        <h2>Review-Flagged Clean Records (Outliers, Zero-ADR, Checkout Mismatches)</h2>
+        <div class="scroll-x" id="review-samples-box"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: ALERTS & NOTIFICATIONS -->
+    <section id="tab-alerts" class="tab-panel">
+      <div class="card">
+        <h2>Automated Revenue &amp; Data-Quality Alerts (Project 2 Integration)</h2>
+        <div id="alerts-box"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let monthlyChart = null;
+    let channelChart = null;
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("tab-" + name).classList.add("active");
+      btn.classList.add("active");
+    }
+
+    const fmtEur = v => "EUR " + Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    async function loadDashboard() {
+      const hotel = document.getElementById("filter-hotel").value;
+      const rooms = document.getElementById("filter-rooms").value;
+      const ota = document.getElementById("filter-ota").value;
+      const thresh = document.getElementById("filter-thresh").value;
+      const walk = document.getElementById("filter-walk").value;
+
+      const qs = new URLSearchParams({ hotel, rooms, ota_commission: ota, cancel_threshold: thresh, walk_cost: walk });
+      const res = await fetch("/api/dashboard?" + qs.toString());
+      const data = await res.json();
+      const k = data.kpis;
+
+      document.getElementById("kpi-grid").innerHTML = `
+        <div class="kpi-card"><div class="label">Realized Net Revenue</div><div class="value" style="color:var(--green)">${fmtEur(k.realized_net_revenue)}</div><div class="sub">Gross: ${fmtEur(k.realized_gross_revenue)}</div></div>
+        <div class="kpi-card"><div class="label">Canceled Revenue Leakage</div><div class="value" style="color:var(--red)">${fmtEur(k.canceled_revenue_leakage)}</div><div class="sub">${k.canceled_bookings.toLocaleString()} / ${k.total_bookings.toLocaleString()} (${(k.cancel_rate*100).toFixed(1)}%)</div></div>
+        <div class="kpi-card"><div class="label">Mean vs Median ADR</div><div class="value">${fmtEur(k.avg_adr)} / ${fmtEur(k.median_adr)}</div><div class="sub">No-outlier Mean: ${fmtEur(k.avg_adr_no_outliers)}</div></div>
+        <div class="kpi-card"><div class="label">Net RevPAR (Post-OTA)</div><div class="value" style="color:var(--accent)">${fmtEur(k.net_revpar)}</div><div class="sub">Gross RevPAR: ${fmtEur(k.revpar)}</div></div>
+        <div class="kpi-card"><div class="label">OTA Commission Cost</div><div class="value" style="color:var(--amber)">${fmtEur(k.ota_commission_cost)}</div><div class="sub">${k.total_room_nights_realized.toLocaleString()} realized room nights</div></div>
+      `;
+
+      // Monthly Chart
+      if (monthlyChart) monthlyChart.destroy();
+      monthlyChart = new Chart(document.getElementById("chart-monthly"), {
+        type: "bar",
+        data: {
+          labels: data.monthly.map(m => m.year_month),
+          datasets: [
+            { label: "Realized Net (EUR)", data: data.monthly.map(m => m.realized_net), backgroundColor: "#10b981" },
+            { label: "Canceled Leakage (EUR)", data: data.monthly.map(m => m.canceled_leakage), backgroundColor: "#ef4444" }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" } } }, plugins: { legend: { labels: { color: "#f1f5f9" } } } }
+      });
+
+      // Channel Chart
+      if (channelChart) channelChart.destroy();
+      channelChart = new Chart(document.getElementById("chart-channels"), {
+        type: "bar",
+        data: {
+          labels: data.channels.map(c => c.market_segment),
+          datasets: [
+            { label: "Gross ADR (EUR)", data: data.channels.map(c => c.gross_adr), backgroundColor: "#6366f1" },
+            { label: "Net ADR Post-OTA (EUR)", data: data.channels.map(c => c.net_adr), backgroundColor: "#14b8a6" }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" } } }, plugins: { legend: { labels: { color: "#f1f5f9" } } } }
+      });
+
+      // Channel Risk Table
+      document.querySelector("#table-channels tbody").innerHTML = data.channels.map(c => `
+        <tr>
+          <td><strong>${c.market_segment}</strong></td>
+          <td>${c.bookings.toLocaleString()}</td>
+          <td>${(c.cancel_rate * 100).toFixed(1)}%</td>
+          <td>${fmtEur(c.net_adr)}</td>
+          <td><span class="badge badge-${c.risk_level}">${c.risk_level}</span></td>
+          <td>${c.risk_action}</td>
+        </tr>
+      `).join("");
+
+      // Overbook Table
+      document.querySelector("#table-overbook tbody").innerHTML = data.overbook_plan.map(o => `
+        <tr>
+          <td>${o.year_month}</td>
+          <td>${(o.cancel_rate * 100).toFixed(1)}%</td>
+          <td>${fmtEur(o.mean_adr)}</td>
+          <td style="color:var(--accent);font-weight:700">+${o.recommended_overbook_rooms}</td>
+          <td>${o.target_booking_limit}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadPipeline() {
+      const res = await fetch("/api/pipeline");
+      const p = await res.json();
+      const tc = p.table_counts;
+      const pq = p.parquet_benchmark;
+
+      document.getElementById("pipeline-flow").innerHTML = `
+        <div class="flow-node"><strong>1. Messy Raw CSV</strong><span>${(tc.bookings_clean + tc.quarantine_records).toLocaleString()} raw rows</span></div>
+        <div class="flow-node"><strong>2. Vectorized Cleaning</strong><span>${p.steps.length} steps (0 Python loops)</span></div>
+        <div class="flow-node"><strong>3. SQLite STRICT DB</strong><span>${tc.bookings_clean.toLocaleString()} clean / ${tc.quarantine_records.toLocaleString()} quarantine</span></div>
+        <div class="flow-node"><strong>4. Parquet Selective Read</strong><span>${pq.loaded_rows.toLocaleString()} rows in ${pq.parquet_read_ms} ms (${pq.parquet_mem_mb} MB)</span></div>
+        <div class="flow-node"><strong>5. Web Dashboard</strong><span>Interactive KPIs + 6 Charts + Alerts</span></div>
+      `;
+
+      document.getElementById("parquet-box").innerHTML = `
+        <p style="margin-bottom:0.6rem">Separate script <code>parquet_query.py</code> reads <code>${pq.parquet_path}</code> (${pq.total_parquet_rows.toLocaleString()} rows &times; ${pq.total_parquet_cols} cols) with <strong>column projection</strong> (${pq.loaded_cols} cols) and <strong>predicate pushdown</strong> (<code>${JSON.stringify(pq.applied_filters)}</code>):</p>
+        <table>
+          <thead><tr><th>Method</th><th>Rows Loaded</th><th>Columns</th><th>Memory (MB)</th><th>Read Time (ms)</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Parquet Selective Read</strong></td><td>${pq.loaded_rows.toLocaleString()}</td><td>${pq.loaded_cols}</td><td style="color:var(--green);font-weight:700">${pq.parquet_mem_mb} MB</td><td style="color:var(--green);font-weight:700">${pq.parquet_read_ms} ms</td></tr>
+            <tr><td>Full Raw CSV Baseline</td><td>${(tc.bookings_clean + tc.quarantine_records).toLocaleString()}</td><td>32</td><td>${pq.full_csv_mem_mb ?? "N/A"} MB</td><td>${pq.full_csv_read_ms ?? "N/A"} ms</td></tr>
+          </tbody>
+        </table>
+      `;
+
+      if (p.raw_sample.length > 0) {
+        const cols = Object.keys(p.raw_sample[0]);
+        document.getElementById("raw-sample-box").innerHTML = `
+          <table>
+            <thead><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr></thead>
+            <tbody>${p.raw_sample.map(r => `<tr>${cols.map(c => `<td>${r[c]}</td>`).join("")}</tr>`).join("")}</tbody>
+          </table>
+        `;
+      }
+
+      document.getElementById("steps-container").innerHTML = p.steps.map(s => `
+        <div class="step-card">
+          <div class="step-header">
+            <span class="step-title">Step ${s.step_order}: ${s.step_name}</span>
+            <span class="step-counts">Before: ${s.rows_before.toLocaleString()} &rarr; After: ${s.rows_after.toLocaleString()} | Affected: ${s.rows_affected.toLocaleString()}</span>
+          </div>
+          <p><strong>Problem:</strong> ${s.problem}</p>
+          <p><strong>Impact:</strong> ${s.impact}</p>
+          <p><strong>Fix:</strong> ${s.fix_applied}</p>
+          <pre>${s.code_snippet}</pre>
+          <div class="nuance-box"><strong>Nuance:</strong> ${s.nuance_note}</div>
+        </div>
+      `).join("");
+
+      // Database Tab
+      document.getElementById("db-counts-box").innerHTML = `
+        <table>
+          <thead><tr><th>SQLite STRICT Table</th><th>Row Count</th></tr></thead>
+          <tbody>${Object.entries(tc).map(([k, v]) => `<tr><td><code>${k}</code></td><td>${v.toLocaleString()}</td></tr>`).join("")}</tbody>
+        </table>
+      `;
+      document.getElementById("quarantine-breakdown-box").innerHTML = `
+        <table>
+          <thead><tr><th>Quarantine Reason</th><th>Count</th></tr></thead>
+          <tbody>${p.quarantine_breakdown.map(q => `<tr><td><code>${q.reason}</code></td><td>${q.cnt.toLocaleString()}</td></tr>`).join("")}</tbody>
+        </table>
+      `;
+      document.getElementById("quarantine-samples-box").innerHTML = `
+        <table>
+          <thead><tr><th>ID</th><th>Raw Row</th><th>Reason</th><th>Hotel</th><th>Arrival Raw</th><th>ADR Raw</th><th>Segment Raw</th></tr></thead>
+          <tbody>${p.quarantine_samples.map(q => `<tr><td>${q.quarantine_id}</td><td>${q.raw_row_index}</td><td><code>${q.reason}</code></td><td>${q.hotel}</td><td>${q.arrival_date_raw}</td><td>${q.adr_raw}</td><td>${q.market_segment_raw}</td></tr>`).join("")}</tbody>
+        </table>
+      `;
+      document.getElementById("review-samples-box").innerHTML = `
+        <table>
+          <thead><tr><th>Booking ID</th><th>Hotel</th><th>Arrival</th><th>Segment</th><th>ADR</th><th>Outlier</th><th>Zero ADR</th><th>Checkout Mismatch</th></tr></thead>
+          <tbody>${p.review_samples.map(r => `<tr><td>${r.booking_id}</td><td>${r.hotel}</td><td>${r.arrival_date}</td><td>${r.market_segment}</td><td>${fmtEur(r.adr)}</td><td>${r.adr_outlier_flag}</td><td>${r.zero_adr_review_flag}</td><td>${r.checkout_date_mismatch_flag}</td></tr>`).join("")}</tbody>
+        </table>
+      `;
+    }
+
+    async function loadAlerts() {
+      const res = await fetch("/api/alerts");
+      const alerts = await res.json();
+      document.getElementById("alerts-box").innerHTML = alerts.map(a => `
+        <div class="step-card" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;">
+          <div>
+            <span class="badge badge-${a.severity}">${a.severity}</span>
+            <strong style="margin-left:0.5rem">${a.title}</strong>
+            <p style="font-size:0.84rem;color:var(--muted);margin-top:0.3rem">${a.message}</p>
+            <small style="color:var(--muted)">${a.category} &bull; ${a.created_at}</small>
+          </div>
+          <div>
+            ${a.is_acknowledged
+              ? `<span class="badge badge-INFO">Acknowledged</span>`
+              : `<button class="btn-primary" onclick="ackAlert(${a.alert_id})">Acknowledge</button>`}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function ackAlert(id) {
+      await fetch(`/api/alerts/${id}/ack`, { method: "POST" });
+      await loadAlerts();
+    }
+
+    loadDashboard();
+    loadPipeline();
+    loadAlerts();
+  </script>
+</body>
+</html>
